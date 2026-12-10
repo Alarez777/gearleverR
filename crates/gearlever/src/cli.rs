@@ -772,12 +772,21 @@ impl Cli {
         }
 
         if let Some(info) = &collected.rate_limit {
-            let message = rate_limit::message(info, collected.token_state);
+            let outcome = if collected.rate_limit_bypassed {
+                rate_limit::RateLimitOutcome::Bypassed
+            } else {
+                rate_limit::RateLimitOutcome::Blocked
+            };
+            let message = rate_limit::message(info, collected.token_state, outcome);
             Self::notify(&message)?;
         }
 
         if collected.updates.is_empty() {
-            println!("No updates available");
+            if collected.rate_limit.is_some() && !collected.rate_limit_bypassed {
+                println!("Update check incomplete because of the GitHub rate limit");
+            } else {
+                println!("No updates available");
+            }
             return Ok(());
         }
 
@@ -848,6 +857,7 @@ struct CollectedUpdates {
     updates: Vec<update::UpdateJob>,
     token_invalid: bool,
     rate_limit: Option<RateLimitInfo>,
+    rate_limit_bypassed: bool,
     token_state: TokenState,
 }
 
@@ -967,6 +977,7 @@ impl CommandContext {
             updates,
             token_invalid: notify_token_invalid,
             rate_limit: report.rate_limit,
+            rate_limit_bypassed: report.rate_limit_bypassed,
             token_state,
         })
     }

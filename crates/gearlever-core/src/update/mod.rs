@@ -114,19 +114,36 @@ pub struct CheckOutcome {
     pub status: UpdateStatus,
     /// Version of the newest release, when the source names one.
     pub version: Option<String>,
+    /// GitHub token rate limit that was bypassed by an anonymous request.
+    ///
+    /// This is set only when a check succeeded after retrying without the
+    /// configured token.
+    pub bypassed_rate_limit: Option<RateLimitInfo>,
 }
 
 impl CheckOutcome {
     /// Creates an outcome with an optional release version.
     #[must_use]
     pub const fn new(status: UpdateStatus, version: Option<String>) -> Self {
-        Self { status, version }
+        Self {
+            status,
+            version,
+            bypassed_rate_limit: None,
+        }
     }
 
     /// Creates an outcome for a source that cannot name the release version.
     #[must_use]
     pub const fn without_version(status: UpdateStatus) -> Self {
         Self::new(status, None)
+    }
+
+    /// Records a GitHub token rate limit that was bypassed by an anonymous
+    /// request.
+    #[must_use]
+    pub fn with_bypassed_rate_limit(mut self, rate_limit: Option<RateLimitInfo>) -> Self {
+        self.bypassed_rate_limit = rate_limit;
+        self
     }
 }
 
@@ -635,8 +652,6 @@ pub enum CheckEvent {
     Retrying,
     /// The configured GitHub token was rejected.
     TokenInvalid,
-    /// GitHub exhausted the API rate limit.
-    RateLimited(RateLimitInfo),
 }
 
 /// Result of checking a batch of update sources.
@@ -648,6 +663,8 @@ pub struct CheckReport {
     pub token_invalid: bool,
     /// Rate-limit details when GitHub exhausted the API limit.
     pub rate_limit: Option<RateLimitInfo>,
+    /// Whether the token rate limit was bypassed by an anonymous check.
+    pub rate_limit_bypassed: bool,
 }
 
 /// Event emitted while installing a batch of updates.
@@ -866,8 +883,8 @@ pub fn check_batch(
     let total = jobs.len();
     let mut outcomes: Vec<Option<CheckOutcome>> = vec![None; total];
     let token_invalid = AtomicBool::new(false);
-    let rate_limited = AtomicBool::new(false);
     let rate_limit = Mutex::new(None);
+    let rate_limit_bypassed = AtomicBool::new(false);
     let failures = Mutex::new(Vec::<(usize, Duration)>::new());
 
     if total > 0 {
@@ -881,8 +898,8 @@ pub fn check_batch(
                 let sender = sender.clone();
                 let next = &next;
                 let token_invalid = &token_invalid;
-                let rate_limited = &rate_limited;
                 let rate_limit = &rate_limit;
+                let rate_limit_bypassed = &rate_limit_bypassed;
                 let failures = &failures;
 
                 scope.spawn(move || {
@@ -894,6 +911,11 @@ pub fn check_batch(
 
                         match job.manager.check(hashes) {
                             Ok(outcome) => {
+                                record_bypassed_rate_limit(
+                                    &outcome,
+                                    rate_limit,
+                                    rate_limit_bypassed,
+                                );
                                 let _ = sender.send(CheckWorker::Checked { index, outcome });
                             }
                             Err(error @ Error::GithubTokenInvalid) => {
@@ -931,9 +953,6 @@ pub fn check_batch(
                                         }
                                         drop(slot);
 
-                                        if !rate_limited.swap(true, Ordering::Relaxed) {
-                                            let _ = sender.send(CheckWorker::RateLimited(info));
-                                        }
                                         tracing::warn!(
                                             app = %job.app.name,
                                             %error,
@@ -968,7 +987,6 @@ pub fn check_batch(
                         on_event(CheckEvent::Checked { index, outcome });
                     }
                     CheckWorker::TokenInvalid => on_event(CheckEvent::TokenInvalid),
-                    CheckWorker::RateLimited(info) => on_event(CheckEvent::RateLimited(info)),
                 }
             }
         });
@@ -1007,6 +1025,7 @@ pub fn check_batch(
                         app = %job.app.name,
                         "update check succeeded after retry"
                     );
+                    record_bypassed_rate_limit(&outcome, &rate_limit, &rate_limit_bypassed);
                     outcomes[index] = Some(outcome.clone());
                     on_event(CheckEvent::Checked { index, outcome });
                 }
@@ -1033,9 +1052,6 @@ pub fn check_batch(
                         }
                         drop(slot);
 
-                        if !rate_limited.swap(true, Ordering::Relaxed) {
-                            on_event(CheckEvent::RateLimited(info));
-                        }
                         tracing::warn!(
                             app = %job.app.name,
                             %error,
@@ -1067,14 +1083,34 @@ pub fn check_batch(
         rate_limit: rate_limit
             .into_inner()
             .expect("update-check rate limit lock poisoned"),
+        rate_limit_bypassed: rate_limit_bypassed.load(Ordering::Relaxed),
     }
+}
+
+/// Records a token rate limit that was bypassed by an anonymous check.
+fn record_bypassed_rate_limit(
+    outcome: &CheckOutcome,
+    rate_limit: &Mutex<Option<RateLimitInfo>>,
+    bypassed: &AtomicBool,
+) {
+    let Some(info) = outcome.bypassed_rate_limit else {
+        return;
+    };
+
+    let mut slot = rate_limit
+        .lock()
+        .expect("update-check rate limit lock poisoned");
+    if slot.is_none() {
+        *slot = Some(info);
+    }
+    drop(slot);
+    bypassed.store(true, Ordering::Relaxed);
 }
 
 /// Message sent by a check worker to the coordinator.
 enum CheckWorker {
     Checked { index: usize, outcome: CheckOutcome },
     TokenInvalid,
-    RateLimited(RateLimitInfo),
 }
 
 /// Message sent by a download worker to the coordinator.
@@ -1827,17 +1863,40 @@ mod tests {
                     )
                 })
                 .collect();
-            let mut events = 0;
 
-            let report = check_batch(&jobs, &hashes, 2, Duration::ZERO, &mut |event| {
-                if matches!(event, CheckEvent::RateLimited(_)) {
-                    events += 1;
-                }
-            });
+            let report = check_batch(&jobs, &hashes, 2, Duration::ZERO, &mut |_| {});
 
             assert!(report.rate_limit.is_some(), "run {run}");
-            assert_eq!(events, 1, "run {run} must show the notice again");
+            assert!(!report.rate_limit_bypassed, "run {run}");
         }
+    }
+
+    #[test]
+    fn check_batch_reports_a_bypassed_rate_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let info = RateLimitInfo {
+            reset: Some(1_700_000_000),
+            retry_after: None,
+        };
+        let outcome = CheckOutcome::new(UpdateStatus::Available, Some("0.7.0".to_owned()))
+            .with_bypassed_rate_limit(Some(info));
+        let jobs = vec![UpdateJob::new(
+            app("bypassed", directory.path()),
+            Arc::new(FakeManager::new([Ok(outcome)])),
+        )];
+
+        let report = check_batch(
+            &jobs,
+            &HashCache::new(directory.path().join("hashes")),
+            1,
+            Duration::ZERO,
+            &mut |_| {},
+        );
+
+        assert_eq!(report.rate_limit, Some(info));
+        assert!(report.rate_limit_bypassed);
+        assert_eq!(report.outcomes[0].status, UpdateStatus::Available);
+        assert_eq!(report.outcomes[0].bypassed_rate_limit, Some(info));
     }
 
     #[test]

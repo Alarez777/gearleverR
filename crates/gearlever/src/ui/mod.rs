@@ -332,6 +332,7 @@ enum Msg {
     GithubRateLimited {
         info: RateLimitInfo,
         token_state: TokenState,
+        bypassed: bool,
     },
     InstallCandidate(PathBuf),
     InstallWithConflict {
@@ -447,6 +448,7 @@ struct AppModel {
     search: String,
     updates: HashMap<PathBuf, AvailableUpdate>,
     checking: bool,
+    rate_limit_blocked: bool,
     check_total: usize,
     check_done: usize,
     /// App checked by the running single-app check, or `None` for a global check.
@@ -770,13 +772,14 @@ impl Component for AppModel {
                     widgets.updates_progress.set_visible(false);
                 }
 
-                widgets
-                    .updates_button
-                    .set_label(&if self.has_updates() || !global_check {
-                        t("Check for updates")
-                    } else {
-                        t("No updates found")
-                    });
+                widgets.updates_button.set_label(&if self.has_updates()
+                    || !global_check
+                    || self.rate_limit_blocked
+                {
+                    t("Check for updates")
+                } else {
+                    t("No updates found")
+                });
                 Self::rebuild_list(self, widgets, &sender);
 
                 if let Some(path) = self.pending_app_checks.pop_front() {
@@ -806,8 +809,20 @@ impl Component for AppModel {
                 toast.set_action_name(Some("win.preferences"));
                 widgets.toast.add_toast(toast);
             }
-            Msg::GithubRateLimited { info, token_state } => {
-                let toast = adw::Toast::new(&rate_limit::message(&info, token_state));
+            Msg::GithubRateLimited {
+                info,
+                token_state,
+                bypassed,
+            } => {
+                if !bypassed {
+                    self.rate_limit_blocked = true;
+                }
+                let outcome = if bypassed {
+                    rate_limit::RateLimitOutcome::Bypassed
+                } else {
+                    rate_limit::RateLimitOutcome::Blocked
+                };
+                let toast = adw::Toast::new(&rate_limit::message(&info, token_state, outcome));
                 toast.set_button_label(Some(&t("Open Preferences")));
                 toast.set_action_name(Some("win.preferences"));
                 widgets.toast.add_toast(toast);
@@ -1947,6 +1962,7 @@ impl AppModel {
             search: String::new(),
             updates: HashMap::new(),
             checking: false,
+            rate_limit_blocked: false,
             check_total: 0,
             check_done: 0,
             check_target: None,
@@ -2138,6 +2154,7 @@ impl AppModel {
         }
 
         self.checking = true;
+        self.rate_limit_blocked = false;
         self.check_total = 0;
         self.check_done = 0;
         self.check_target = only.map(Path::to_path_buf);
@@ -2199,9 +2216,6 @@ impl AppModel {
             if !jobs.is_empty() {
                 let hashes = HashCache::new(hash_dir);
                 let jobs_ref = &jobs;
-                // One notice per check pass; the next user-initiated check
-                // resets it and shows the limit again.
-                let rate_limit_notified = Cell::new(false);
                 let mut on_event = |event| match event {
                     update::CheckEvent::Checked { index, outcome } => {
                         let job = &jobs_ref[index];
@@ -2214,10 +2228,6 @@ impl AppModel {
                     }
                     update::CheckEvent::Retrying => sender.input(Msg::UpdateRetryStarted),
                     update::CheckEvent::TokenInvalid => sender.input(Msg::GithubTokenInvalid),
-                    update::CheckEvent::RateLimited(info) => {
-                        rate_limit_notified.set(true);
-                        sender.input(Msg::GithubRateLimited { info, token_state });
-                    }
                     _ => {}
                 };
 
@@ -2229,10 +2239,12 @@ impl AppModel {
                     &mut on_event,
                 );
 
-                if !rate_limit_notified.get()
-                    && let Some(info) = report.rate_limit
-                {
-                    sender.input(Msg::GithubRateLimited { info, token_state });
+                if let Some(info) = report.rate_limit {
+                    sender.input(Msg::GithubRateLimited {
+                        info,
+                        token_state,
+                        bypassed: report.rate_limit_bypassed,
+                    });
                 }
             }
 

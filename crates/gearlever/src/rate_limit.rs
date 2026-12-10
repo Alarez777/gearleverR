@@ -18,8 +18,25 @@ pub(crate) enum TokenState {
     None,
 }
 
+/// Whether the rate limit blocked the check or was bypassed anonymously.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RateLimitOutcome {
+    /// The rate limit prevented the check from completing.
+    Blocked,
+    /// The token was rate limited, but the check succeeded without it.
+    Bypassed,
+}
+
 /// Builds the short message shown in a toast or desktop notification.
-pub(crate) fn message(info: &RateLimitInfo, token: TokenState) -> String {
+pub(crate) fn message(
+    info: &RateLimitInfo,
+    token: TokenState,
+    outcome: RateLimitOutcome,
+) -> String {
+    if outcome == RateLimitOutcome::Bypassed {
+        return t("GitHub token rate limit exhausted; checked without the token.");
+    }
+
     let wait = wait(info).map(format_wait);
 
     match (token, wait) {
@@ -86,11 +103,29 @@ mod tests {
 
     #[test]
     fn includes_the_wait_and_token_state() {
-        let text = message(&info(Some(90), None), TokenState::None);
+        let text = message(
+            &info(Some(90), None),
+            TokenState::None,
+            RateLimitOutcome::Blocked,
+        );
         assert!(text.contains("2 min"), "{text}");
         assert!(text.contains("add a token"), "{text}");
 
-        let text = message(&info(Some(30), None), TokenState::ConfiguredNotLoaded);
+        let text = message(
+            &info(Some(30), None),
+            TokenState::ConfiguredNotLoaded,
+            RateLimitOutcome::Blocked,
+        );
         assert!(text.contains("unlock the keyring"), "{text}");
+    }
+
+    #[test]
+    fn explains_when_the_token_limit_was_bypassed() {
+        let text = message(
+            &info(Some(90), None),
+            TokenState::Used,
+            RateLimitOutcome::Bypassed,
+        );
+        assert!(text.contains("checked without the token"), "{text}");
     }
 }

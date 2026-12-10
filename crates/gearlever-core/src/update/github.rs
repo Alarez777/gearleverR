@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 
-use crate::error::{Error, Result};
+use crate::error::{Error, RateLimitInfo, Result};
 use crate::hash::HashCache;
 
 use super::http::{HttpClient, MAX_CONTROL_BYTES};
@@ -22,7 +22,6 @@ const RATE_LIMIT_URL: &str = "https://api.github.com/rate_limit";
 const USER_URL: &str = "https://api.github.com/user";
 
 /// A GitHub release.
-#[derive(Clone)]
 pub struct Github {
     image: PathBuf,
     config: BTreeMap<String, String>,
@@ -30,6 +29,22 @@ pub struct Github {
     http: HttpClient,
     token: Option<String>,
     cache: super::TargetCache<Target>,
+    bypassed_rate_limit: Mutex<Option<RateLimitInfo>>,
+}
+
+impl Clone for Github {
+    fn clone(&self) -> Self {
+        Self {
+            image: self.image.clone(),
+            config: self.config.clone(),
+            embedded: self.embedded.clone(),
+            http: self.http.clone(),
+            token: self.token.clone(),
+            cache: self.cache.clone(),
+            // A clone starts a new check attempt and must not replay an old warning.
+            bypassed_rate_limit: Mutex::new(None),
+        }
+    }
 }
 
 impl fmt::Debug for Github {
@@ -41,6 +56,7 @@ impl fmt::Debug for Github {
             .field("http", &self.http)
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
             .field("cache", &self.cache)
+            .field("bypassed_rate_limit", &self.bypassed_rate_limit)
             .finish()
     }
 }
@@ -231,6 +247,7 @@ impl Github {
             http,
             token: token.map(str::to_owned),
             cache: super::TargetCache::new(),
+            bypassed_rate_limit: Mutex::new(None),
         }
     }
 
@@ -268,9 +285,42 @@ impl Github {
     }
 
     fn fetch_json<T: serde::de::DeserializeOwned>(&self, url: &str) -> Result<T> {
-        self.http
-            .get_json_with_token(url, Some(ACCEPT), self.token.as_deref())
-            .map_err(|error| self.map_api_error(error))
+        let result = self
+            .http
+            .get_json_with_token(url, Some(ACCEPT), self.token.as_deref());
+        let error = match result {
+            Ok(value) => return Ok(value),
+            Err(error) => self.map_api_error(error),
+        };
+
+        if self.token.is_none() {
+            return Err(error);
+        }
+
+        let Some(info) = error.rate_limit_info() else {
+            return Err(error);
+        };
+
+        // Do not let an exhausted token hide the update check. The fallback
+        // request uses the anonymous limit; the resolved target is cached, so
+        // the later download does not need the API again.
+        match self.http.get_json_with_token(url, Some(ACCEPT), None) {
+            Ok(value) => {
+                *self
+                    .bypassed_rate_limit
+                    .lock()
+                    .expect("GitHub rate limit lock poisoned") = Some(info);
+                Ok(value)
+            }
+            Err(_) => Err(error),
+        }
+    }
+
+    fn take_bypassed_rate_limit(&self) -> Option<RateLimitInfo> {
+        self.bypassed_rate_limit
+            .lock()
+            .expect("GitHub rate limit lock poisoned")
+            .take()
     }
 
     fn map_api_error(&self, error: Error) -> Error {
@@ -373,18 +423,23 @@ impl UpdateManager for Github {
     }
 
     fn check(&self, hashes: &HashCache) -> Result<CheckOutcome> {
-        let Some(mut target) = self.target()? else {
+        let target = self.target()?;
+        let bypassed_rate_limit = self.take_bypassed_rate_limit();
+        let Some(mut target) = target else {
             let status = if value(&self.config, "repo_filename").is_some() {
                 UpdateStatus::Unknown
             } else {
                 UpdateStatus::UpToDate
             };
-            return Ok(CheckOutcome::without_version(status));
+            return Ok(
+                CheckOutcome::without_version(status).with_bypassed_rate_limit(bypassed_rate_limit)
+            );
         };
 
         let local_size = fs::metadata(&self.image).map(|metadata| metadata.len())?;
         if target.asset.size.is_some_and(|size| size != local_size) {
-            return Ok(CheckOutcome::new(UpdateStatus::Available, target.version));
+            return Ok(CheckOutcome::new(UpdateStatus::Available, target.version)
+                .with_bypassed_rate_limit(bypassed_rate_limit));
         }
 
         let mut control_unavailable = false;
@@ -413,7 +468,8 @@ impl UpdateManager for Github {
                     } else {
                         UpdateStatus::Available
                     };
-                    return Ok(CheckOutcome::new(status, target.version));
+                    return Ok(CheckOutcome::new(status, target.version)
+                        .with_bypassed_rate_limit(bypassed_rate_limit));
                 }
             }
         }
@@ -427,11 +483,12 @@ impl UpdateManager for Github {
             } else {
                 UpdateStatus::Available
             };
-            return Ok(CheckOutcome::new(status, target.version.clone()));
+            return Ok(CheckOutcome::new(status, target.version.clone())
+                .with_bypassed_rate_limit(bypassed_rate_limit));
         }
 
         let status = status_for_size(local_size, target.asset.size, control_unavailable);
-        Ok(CheckOutcome::new(status, target.version))
+        Ok(CheckOutcome::new(status, target.version).with_bypassed_rate_limit(bypassed_rate_limit))
     }
 
     fn download(&self, context: &mut DownloadContext<'_>) -> Result<PathBuf> {
@@ -637,6 +694,129 @@ mod tests {
         assert_eq!(releases.len(), 1);
         assert_eq!(releases[0].tag_name, "v0.7.0");
         server.join().unwrap();
+    }
+
+    #[test]
+    fn retries_without_the_token_after_a_rate_limit() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut buffer = [0_u8; 4096];
+
+            let (mut stream, _) = listener.accept().unwrap();
+            let read = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase();
+            assert!(
+                request.contains("authorization: bearer test-token"),
+                "request had no bearer token: {request}"
+            );
+            let body = "rate limited";
+            let response = format!(
+                "HTTP/1.1 403 Forbidden\r\ncontent-length: {}\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1700000000\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+
+            let (mut stream, _) = listener.accept().unwrap();
+            let read = stream.read(&mut buffer).unwrap();
+            let request = String::from_utf8_lossy(&buffer[..read]).to_ascii_lowercase();
+            assert!(
+                !request.contains("authorization:"),
+                "fallback request still had a token: {request}"
+            );
+            let body = r#"{"tag_name":"v0.7.0","draft":false,"prerelease":false,"assets":[]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+        });
+        let manager = Github::new(
+            PathBuf::new(),
+            BTreeMap::new(),
+            None,
+            HttpClient::new(),
+            Some("test-token"),
+        );
+
+        let release = manager
+            .fetch_latest_release(&format!("http://{address}/releases/latest"))
+            .unwrap();
+
+        assert_eq!(release.tag_name, "v0.7.0");
+        let info = manager
+            .take_bypassed_rate_limit()
+            .expect("the fallback should record the rate limit");
+        assert_eq!(info.reset, Some(1_700_000_000));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn keeps_the_original_error_when_the_tokenless_request_also_fails() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut buffer = [0_u8; 4096];
+
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut buffer).unwrap();
+                let body = "rate limited";
+                let response = format!(
+                    "HTTP/1.1 403 Forbidden\r\ncontent-length: {}\r\nx-ratelimit-remaining: 0\r\nx-ratelimit-reset: 1700000000\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        let manager = Github::new(
+            PathBuf::new(),
+            BTreeMap::new(),
+            None,
+            HttpClient::new(),
+            Some("test-token"),
+        );
+
+        let error = manager
+            .fetch_latest_release(&format!("http://{address}/releases/latest"))
+            .unwrap_err();
+
+        assert!(error.rate_limit_info().is_some());
+        assert!(manager.take_bypassed_rate_limit().is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn check_reports_a_bypassed_rate_limit() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = directory.path().join("App.AppImage");
+        fs::write(&image, b"x").unwrap();
+        let manager = Github::new(
+            image,
+            BTreeMap::new(),
+            None,
+            HttpClient::new(),
+            Some("test-token"),
+        );
+        manager.cache.set(Target {
+            asset: asset("App.AppImage"),
+            version: Some("0.7.0".to_owned()),
+            zsync_url: None,
+            zsync_control: None,
+        });
+        let info = RateLimitInfo {
+            reset: Some(1_700_000_000),
+            retry_after: None,
+        };
+        *manager.bypassed_rate_limit.lock().expect("rate limit lock") = Some(info);
+
+        let outcome = manager
+            .check(&HashCache::new(directory.path().join("hashes")))
+            .unwrap();
+
+        assert_eq!(outcome.status, UpdateStatus::UpToDate);
+        assert_eq!(outcome.version.as_deref(), Some("0.7.0"));
+        assert_eq!(outcome.bypassed_rate_limit, Some(info));
     }
 
     #[test]
