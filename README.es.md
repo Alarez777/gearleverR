@@ -2,6 +2,10 @@
 
 [English](README.md) | **Español**
 
+<p align="center">
+  <img src="docs/screenshots/main-window.png" alt="Ventana principal de Gear LeverR con actualizaciones disponibles y sus versiones objetivo" width="420">
+</p>
+
 Reescritura en Rust de [Gear Lever](https://github.com/mijorus/gearlever), pensada
 para ser más rápida y consumir menos memoria, manteniendo las mismas funciones,
 los mismos archivos de configuración y la misma interfaz.
@@ -15,7 +19,7 @@ los mismos archivos de configuración y la misma interfaz.
 
 ## Estado
 
-La versión 0.1 implementa la paridad funcional principal: instalación, borrado,
+La versión 0.1.0 implementa la paridad funcional principal: instalación, borrado,
 apertura, actualizaciones desde seis fuentes, CLI compatible y la interfaz
 completa. Consulta [Limitaciones conocidas](#limitaciones-conocidas).
 
@@ -28,21 +32,30 @@ completa. Consulta [Limitaciones conocidas](#limitaciones-conocidas).
 
 - Instalar AppImages con un click, por arrastrar y soltar o desde el selector de archivos.
 - Avisar antes de abrir o instalar un AppImage compilado para otra arquitectura de CPU.
+- Detectar una AppImage que ya está instalada comparando su contenido y ofrecer
+  Abrir y Eliminar en vez de instalarla otra vez.
+- Preguntar si reemplazar la versión instalada, mantener ambas o cancelar al instalar
+  otra AppImage con el mismo nombre.
 - Instalar varios AppImages a la vez y detectar conflictos de nombre (mantener ambos, reemplazar o preguntar en cada uno).
 - Extraer icono, nombre, versión y descripción **sin** ejecutar la AppImage y sin
   herramientas externas para SquashFS.
 - Gestionar actualizaciones desde URL estática, GitHub, GitLab, Codeberg, Forgejo y FTP,
   incluida la información `.upd_info` embebida (`zsync` y `gh-releases-zsync`).
+- Mostrar la versión objetivo de cada actualización disponible en la lista y en la
+  página de detalles.
 - Descargar solo los bloques que han cambiado cuando una fuente estática o de GitHub
   publica datos `.zsync`, con descarga completa como respaldo. Este modo delta se puede
   desactivar en Preferencias.
 - Actualizar todo a la vez, con progreso, cancelación y comprobación de apps en ejecución.
-- Editar argumentos, variables de entorno, sitio web y fuente de actualizaciones.
+- Editar argumentos, variables de entorno fila por fila (con marca de sin guardar),
+  sitio web y fuente de actualizaciones.
 - Recargar metadata, borrar a la papelera y abrir la carpeta de la app.
-- Preferencias, tutorial, about, búsqueda y notificaciones de actualizaciones.
+- Preferencias, Acerca de, búsqueda y notificaciones de actualizaciones.
 - Token de GitHub opcional en Preferencias, guardado en el llavero del sistema
   con respaldo cifrado, para subir el límite de la API de 60 a 5000 solicitudes
   por hora.
+- Ventana de primer arranque que integra Gear LeverR en el menú de aplicaciones y
+  permite elegir la carpeta de AppImages y la política de mover o copiar.
 - Traducciones gettext con los catálogos del Gear Lever original (22 idiomas).
 - Comprobación de actualizaciones al iniciar sesión mediante el portal
   `org.freedesktop.portal.Background`, con entrada clásica en `~/.config/autostart`
@@ -56,10 +69,11 @@ completa. Consulta [Limitaciones conocidas](#limitaciones-conocidas).
   `fusermount3` con setuid root. Sin ellos, el AppImage se extrae a un
   directorio temporal. `libfuse2` solo lo necesitan las AppImages creadas con
   el runtime antiguo.
-- La ventana de bienvenida mantiene **Instalar y abrir** deshabilitado hasta cumplir
-  esos requisitos. Pulsa **Revisar** después de instalarlos.
-- Probado en Debian 12 y Debian 13. Ubuntu 23.04+, Fedora 38+ y Arch incluyen
-  versiones compatibles. **Ubuntu 22.04 no** (GTK 4.6 / Adw 1.1).
+- La ventana de bienvenida mantiene **Instalar y abrir Gear LeverR** deshabilitado
+  hasta cumplir esos requisitos. Pulsa **Revisar** después de instalarlos.
+- Construido y probado en Debian 12 y Debian 13. Las distribuciones con GTK 4.8 o
+  superior y libadwaita 1.2 o superior, como Ubuntu 23.04+, Fedora 38+ y Arch,
+  deberían funcionar. **Ubuntu 22.04 no** (GTK 4.6 / Adw 1.1).
 - Los payloads DwarFS funcionan sin instalar nada: el AppImage incluye un
   `dwarfsextract` estático fijado. Los payloads ISO9660 necesitan 7-Zip (`7zz` o
   `7z`) en el `PATH`; el paquete `7zip` lo proporciona en Debian, Ubuntu, Fedora y
@@ -68,8 +82,9 @@ completa. Consulta [Limitaciones conocidas](#limitaciones-conocidas).
 
 ## Uso
 
-Descarga el AppImage que corresponda a tu CPU (`uname -m`), dale permisos de
-ejecución y ábrelo:
+Descarga el AppImage que corresponda a tu CPU (`uname -m`) desde la
+[página de releases](https://github.com/Alarez777/gearleverR/releases), dale permisos
+de ejecución y ábrelo:
 
 - `GearLeverR-<version>-x86_64.AppImage` / `...-aarch64.AppImage`: recomendada.
   Más pequeña y usa el GTK 4.8 + libadwaita 1.2 del sistema.
@@ -83,6 +98,16 @@ chmod +x GearLeverR-0.1.0-x86_64.AppImage
 ```
 
 En ARM64, sustituye `x86_64` por `aarch64` en el nombre del archivo.
+
+El primer arranque muestra una ventana de bienvenida: instala Gear LeverR en el menú
+de aplicaciones (una entrada `.desktop` y los iconos en `~/.local/share/icons/hicolor`),
+permite elegir la carpeta de AppImages, si las nuevas AppImages se mueven o se copian y
+si se buscan actualizaciones al iniciar sesión. También indica si FUSE está disponible,
+con el comando para instalarlo cuando no lo está. Una vez existe la entrada, la ventana
+no vuelve a aparecer.
+
+Gear LeverR también aparece en su propia lista de AppImages instaladas. Su botón
+Eliminar permite desinstalar solo Gear LeverR o todas las AppImages instaladas.
 
 También puedes pasarle un AppImage directamente:
 
@@ -257,9 +282,6 @@ La extracción SquashFS usa `backhand` en proceso; no se invocan `7zz`,
 - La interfaz está traducida: se reutilizan los catálogos del original. El español
   está completo; en otros idiomas, las cadenas nuevas de Gear LeverR pueden
   aparecer en inglés hasta que se traduzcan (ver `po/`).
-- El tutorial tiene tres páginas (el original tiene cuatro) y no incluye el
-  AppImage de demostración.
-- Las variables de entorno se editan como líneas `KEY=value`, no fila por fila.
 - ISO9660 requiere 7-Zip (`7zz` o `7z`); DwarFS va incluido en el AppImage.
 - Sin FUSE, el AppImage se extrae a `$TMPDIR` en cada arranque. Es más lento y
   necesita un directorio temporal escribible y ejecutable.

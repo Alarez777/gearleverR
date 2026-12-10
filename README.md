@@ -2,6 +2,10 @@
 
 **English** | [Español](README.es.md)
 
+<p align="center">
+  <img src="docs/screenshots/main-window.png" alt="Gear LeverR main window showing available updates and their target versions" width="420">
+</p>
+
 A Rust rewrite of [Gear Lever](https://github.com/mijorus/gearlever), meant to be
 faster and use less memory while keeping the same features, the same configuration
 files and the same interface.
@@ -15,7 +19,7 @@ files and the same interface.
 
 ## Status
 
-Version 0.1 implements the main functional parity: integration, removal, launching,
+Version 0.1.0 implements the main functional parity: integration, removal, launching,
 updates from six sources, a compatible CLI and the full interface. See
 [Known limitations](#known-limitations).
 
@@ -37,13 +41,16 @@ updates from six sources, a compatible CLI and the full interface. See
   without external tools for SquashFS.
 - Manage updates from a static URL, GitHub, GitLab, Codeberg, Forgejo and FTP,
   including embedded `.upd_info` data (`zsync` and `gh-releases-zsync`).
+- Show the target version of each available update in the application list and on the
+  details page.
 - Download only the blocks that changed when a static or GitHub source publishes
   `.zsync` data, with a full download as fallback. This delta path can be disabled in
   Preferences.
 - Update everything at once, with progress, cancellation and a check for running apps.
-- Edit arguments, environment variables, the website and the update source.
+- Edit arguments, environment variables row by row (with an unsaved marker), the
+  website and the update source.
 - Reload metadata, move an app to the trash and open its folder.
-- Preferences, about dialog, search and update notifications.
+- Preferences, About, search and update notifications.
 - Optional GitHub token in Preferences, stored in the system keyring with an
   encrypted fallback, to raise the API rate limit from 60 to 5,000 requests per
   hour.
@@ -61,10 +68,11 @@ updates from six sources, a compatible CLI and the full interface. See
   `fusermount3` helper. Without them the AppImage extracts itself to a
   temporary directory. `libfuse2` is only needed by AppImages built with the
   older runtime.
-- The first-run window keeps **Install** disabled until those requirements are
-  met. Press **Recheck** after installing them.
-- Tested on Debian 12 and Debian 13. Ubuntu 23.04+, Fedora 38+ and Arch ship
-  compatible versions. **Ubuntu 22.04 does not** (GTK 4.6 / Adw 1.1).
+- The first-run window keeps **Install and open Gear LeverR** disabled until those
+  requirements are met. Press **Recheck** after installing them.
+- Built and tested on Debian 12 and Debian 13. Distributions with GTK 4.8 or newer
+  and libadwaita 1.2 or newer, such as Ubuntu 23.04+, Fedora 38+ and Arch, should
+  work. **Ubuntu 22.04 does not** (GTK 4.6 / Adw 1.1).
 - DwarFS payloads work out of the box: the AppImage bundles a pinned static
   `dwarfsextract`. ISO9660 payloads need 7-Zip (`7zz` or `7z`) on the `PATH`; the
   `7zip` package provides it on Debian, Ubuntu, Fedora and Arch. Source builds and
@@ -72,8 +80,9 @@ updates from six sources, a compatible CLI and the full interface. See
 
 ## Usage
 
-Download the AppImage that matches your CPU (`uname -m`), make it executable and
-open it:
+Download the AppImage that matches your CPU (`uname -m`) from the
+[releases page](https://github.com/Alarez777/gearleverR/releases), make it executable
+and open it:
 
 - `GearLeverR-<version>-x86_64.AppImage` / `...-aarch64.AppImage`: recommended.
   Smaller and uses the system GTK 4.8 + libadwaita 1.2+.
@@ -271,7 +280,6 @@ bundled static `dwarfsextract`. The normal path does not invoke `7zz`, `unsquash
 - The interface is translated by reusing the original catalogs. Spanish is complete;
   in other languages, new Gear LeverR strings may appear in English until they are
   translated (see `po/`).
-- Environment variables are edited as `KEY=value` lines, not row by row.
 - ISO9660 requires 7-Zip (`7zz` or `7z`); DwarFS is bundled in the AppImage.
 - Without FUSE, the AppImage extracts itself to `$TMPDIR` on every start. This is
   slower and needs a writable, executable temporary directory.
