@@ -167,6 +167,23 @@ pub fn integrate(
 
     let destination_text = destination.to_string_lossy();
     let mut desktop = DesktopFile::parse(&metadata.desktop_contents);
+    let desktop_id = format!("{prefix}.desktop").replace(' ', "_");
+
+    // A desktop entry renamed after `Name` no longer matches the application id
+    // (Wayland) or WM_CLASS (X11) of its windows when the AppImage does not ship
+    // `StartupWMClass`. The embedded desktop file name is the id the application
+    // usually announces, so keep it as the class when the integrated entry gets
+    // another name.
+    if desktop.value("Desktop Entry", "StartupWMClass").is_none()
+        && let Some(stem) = metadata
+            .desktop_file
+            .as_deref()
+            .and_then(|path| Path::new(path).file_stem())
+            .and_then(|stem| stem.to_str())
+        && desktop_id.strip_suffix(".desktop") != Some(stem)
+    {
+        desktop.set("Desktop Entry", "StartupWMClass", stem);
+    }
 
     // Gear LeverR can replace its own integration from the file list; keep the
     // marker so `scan` and the self-removal dialog still recognise it. A self
@@ -229,7 +246,6 @@ pub fn integrate(
         desktop.set(&action, "Icon", &icon_value);
     }
 
-    let desktop_id = format!("{prefix}.desktop").replace(' ', "_");
     let desktop_path = options.applications_dir.join(&desktop_id);
     fs::write(&desktop_path, desktop.to_string())?;
 
@@ -889,6 +905,10 @@ Exec=AppRun --new-window %U
             Some("Test App")
         );
         assert_eq!(
+            desktop.value("Desktop Entry", "StartupWMClass"),
+            Some("TestApp")
+        );
+        assert_eq!(
             desktop.value("Desktop Action New", "Exec"),
             Some(format!("{} --new-window %U", image.display()).as_str())
         );
@@ -910,6 +930,77 @@ Exec=AppRun --new-window %U
         assert_eq!(
             config.app(&image).get("name").map(String::as_str),
             Some("Test App")
+        );
+    }
+
+    #[test]
+    fn adds_the_embedded_desktop_stem_as_startup_wm_class() {
+        let fixture = fixture();
+        let mut config = Config::default();
+        let mut metadata = metadata();
+        metadata.desktop_file = Some("testapp.desktop".to_owned());
+
+        let app = integrate(
+            &fixture.source,
+            &metadata,
+            None,
+            &fixture.options,
+            &mut config,
+        )
+        .unwrap();
+
+        assert_eq!(app.desktop_id, "test_app.desktop");
+        let desktop = DesktopFile::parse(&fs::read_to_string(&app.desktop_path).unwrap());
+        assert_eq!(
+            desktop.value("Desktop Entry", "StartupWMClass"),
+            Some("testapp")
+        );
+    }
+
+    #[test]
+    fn omits_startup_wm_class_when_the_desktop_id_matches_the_embedded_stem() {
+        let fixture = fixture();
+        let mut config = Config::default();
+        let mut metadata = metadata();
+        metadata.desktop_file = Some("test_app.desktop".to_owned());
+
+        let app = integrate(
+            &fixture.source,
+            &metadata,
+            None,
+            &fixture.options,
+            &mut config,
+        )
+        .unwrap();
+
+        assert_eq!(app.desktop_id, "test_app.desktop");
+        let desktop = DesktopFile::parse(&fs::read_to_string(&app.desktop_path).unwrap());
+        assert_eq!(desktop.value("Desktop Entry", "StartupWMClass"), None);
+    }
+
+    #[test]
+    fn keeps_a_startup_wm_class_shipped_in_the_appimage() {
+        let fixture = fixture();
+        let mut config = Config::default();
+        let mut metadata = metadata();
+        metadata.desktop_file = Some("testapp.desktop".to_owned());
+        metadata.desktop_contents = metadata
+            .desktop_contents
+            .replace("Name=Test App", "Name=Test App\nStartupWMClass=CustomClass");
+
+        let app = integrate(
+            &fixture.source,
+            &metadata,
+            None,
+            &fixture.options,
+            &mut config,
+        )
+        .unwrap();
+
+        let desktop = DesktopFile::parse(&fs::read_to_string(&app.desktop_path).unwrap());
+        assert_eq!(
+            desktop.value("Desktop Entry", "StartupWMClass"),
+            Some("CustomClass")
         );
     }
 
