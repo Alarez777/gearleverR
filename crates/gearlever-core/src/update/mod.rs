@@ -2036,7 +2036,7 @@ mod tests {
             },
         );
 
-        assert!(report.installed.is_empty());
+        assert_eq!(report.installed, Vec::new());
         assert_eq!(report.failed.len(), 2);
         assert!(!report.cancelled);
         assert_eq!(started_events, 2);
