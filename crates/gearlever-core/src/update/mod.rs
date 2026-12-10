@@ -663,6 +663,10 @@ pub enum CheckEvent {
 }
 
 /// Result of checking a batch of update sources.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag reports an independent GitHub authentication condition"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckReport {
     /// Final outcome of every job, in the same order as the input slice.
@@ -675,6 +679,13 @@ pub struct CheckReport {
     pub rate_limit: Option<RateLimitInfo>,
     /// Whether the token rate limit was bypassed by an anonymous check.
     pub rate_limit_bypassed: bool,
+    /// Whether a job could not be checked because of GitHub authentication or
+    /// rate limiting.
+    ///
+    /// This is `true` when a job ends with one of those errors instead of a
+    /// usable outcome, so the report cannot claim that every source is up to
+    /// date.
+    pub incomplete: bool,
 }
 
 /// Event emitted while installing a batch of updates.
@@ -896,6 +907,7 @@ pub fn check_batch(
     let token_invalid_bypassed = AtomicBool::new(false);
     let rate_limit = Mutex::new(None);
     let rate_limit_bypassed = AtomicBool::new(false);
+    let incomplete = AtomicBool::new(false);
     let failures = Mutex::new(Vec::<(usize, Duration)>::new());
 
     if total > 0 {
@@ -912,6 +924,7 @@ pub fn check_batch(
                 let token_invalid_bypassed = &token_invalid_bypassed;
                 let rate_limit = &rate_limit;
                 let rate_limit_bypassed = &rate_limit_bypassed;
+                let incomplete = &incomplete;
                 let failures = &failures;
 
                 scope.spawn(move || {
@@ -934,6 +947,7 @@ pub fn check_batch(
                             }
                             Err(error @ Error::GithubTokenInvalid) => {
                                 token_invalid.store(true, Ordering::Relaxed);
+                                incomplete.store(true, Ordering::Relaxed);
                                 tracing::warn!(
                                     app = %job.app.name,
                                     %error,
@@ -964,6 +978,7 @@ pub fn check_batch(
                                             *slot = Some(info);
                                         }
                                         drop(slot);
+                                        incomplete.store(true, Ordering::Relaxed);
 
                                         tracing::warn!(
                                             app = %job.app.name,
@@ -1048,6 +1063,7 @@ pub fn check_batch(
                 }
                 Err(error @ Error::GithubTokenInvalid) => {
                     token_invalid.store(true, Ordering::Relaxed);
+                    incomplete.store(true, Ordering::Relaxed);
                     tracing::warn!(
                         app = %job.app.name,
                         %error,
@@ -1066,6 +1082,7 @@ pub fn check_batch(
                             *slot = Some(info);
                         }
                         drop(slot);
+                        incomplete.store(true, Ordering::Relaxed);
 
                         tracing::warn!(
                             app = %job.app.name,
@@ -1100,6 +1117,7 @@ pub fn check_batch(
             .into_inner()
             .expect("update-check rate limit lock poisoned"),
         rate_limit_bypassed: rate_limit_bypassed.load(Ordering::Relaxed),
+        incomplete: incomplete.load(Ordering::Relaxed),
     }
 }
 
@@ -1854,6 +1872,7 @@ mod tests {
 
         assert!(report.token_invalid);
         assert!(!report.token_invalid_bypassed);
+        assert!(report.incomplete);
         assert_eq!(report.outcomes, vec![outcome(UpdateStatus::Unknown); 2]);
     }
 
@@ -1885,6 +1904,7 @@ mod tests {
 
             assert!(report.rate_limit.is_some(), "run {run}");
             assert!(!report.rate_limit_bypassed, "run {run}");
+            assert!(report.incomplete, "run {run}");
         }
     }
 
@@ -1912,6 +1932,7 @@ mod tests {
 
         assert_eq!(report.rate_limit, Some(info));
         assert!(report.rate_limit_bypassed);
+        assert!(!report.incomplete);
         assert_eq!(report.outcomes[0].status, UpdateStatus::Available);
         assert_eq!(
             report.outcomes[0].bypassed_auth,
@@ -1939,11 +1960,46 @@ mod tests {
 
         assert!(report.token_invalid);
         assert!(report.token_invalid_bypassed);
+        assert!(!report.incomplete);
         assert_eq!(report.outcomes[0].status, UpdateStatus::Available);
         assert_eq!(
             report.outcomes[0].bypassed_auth,
             Some(BypassedAuth::TokenInvalid)
         );
+    }
+
+    #[test]
+    fn check_batch_marks_a_mixed_fallback_as_incomplete() {
+        let directory = tempfile::tempdir().unwrap();
+        let bypassed = CheckOutcome::new(UpdateStatus::Available, Some("0.7.0".to_owned()))
+            .with_bypassed_auth(Some(BypassedAuth::TokenInvalid));
+        let jobs = vec![
+            UpdateJob::new(
+                app("bypassed-token", directory.path()),
+                Arc::new(FakeManager::new([Ok(bypassed)])),
+            ),
+            UpdateJob::new(
+                app("blocked-token", directory.path()),
+                Arc::new(FakeManager::new([Err(Error::GithubTokenInvalid)])),
+            ),
+        ];
+
+        let report = check_batch(
+            &jobs,
+            &HashCache::new(directory.path().join("hashes")),
+            2,
+            Duration::ZERO,
+            &mut |_| {},
+        );
+
+        assert!(report.token_invalid);
+        assert!(report.token_invalid_bypassed);
+        assert!(
+            report.incomplete,
+            "one blocked job must prevent claiming the whole batch is current"
+        );
+        assert_eq!(report.outcomes[0].status, UpdateStatus::Available);
+        assert_eq!(report.outcomes[1].status, UpdateStatus::Unknown);
     }
 
     #[test]

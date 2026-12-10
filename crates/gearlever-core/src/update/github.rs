@@ -428,20 +428,21 @@ impl UpdateManager for Github {
 
     fn check(&self, hashes: &HashCache) -> Result<CheckOutcome> {
         let target = self.target()?;
-        let bypassed_auth = self.take_bypassed_auth();
         let Some(mut target) = target else {
             let status = if value(&self.config, "repo_filename").is_some() {
                 UpdateStatus::Unknown
             } else {
                 UpdateStatus::UpToDate
             };
-            return Ok(CheckOutcome::without_version(status).with_bypassed_auth(bypassed_auth));
+            return Ok(
+                CheckOutcome::without_version(status).with_bypassed_auth(self.take_bypassed_auth())
+            );
         };
 
         let local_size = fs::metadata(&self.image).map(|metadata| metadata.len())?;
         if target.asset.size.is_some_and(|size| size != local_size) {
             return Ok(CheckOutcome::new(UpdateStatus::Available, target.version)
-                .with_bypassed_auth(bypassed_auth));
+                .with_bypassed_auth(self.take_bypassed_auth()));
         }
 
         let mut control_unavailable = false;
@@ -470,9 +471,8 @@ impl UpdateManager for Github {
                     } else {
                         UpdateStatus::Available
                     };
-                    return Ok(
-                        CheckOutcome::new(status, target.version).with_bypassed_auth(bypassed_auth)
-                    );
+                    return Ok(CheckOutcome::new(status, target.version)
+                        .with_bypassed_auth(self.take_bypassed_auth()));
                 }
             }
         }
@@ -486,13 +486,12 @@ impl UpdateManager for Github {
             } else {
                 UpdateStatus::Available
             };
-            return Ok(
-                CheckOutcome::new(status, target.version.clone()).with_bypassed_auth(bypassed_auth)
-            );
+            return Ok(CheckOutcome::new(status, target.version.clone())
+                .with_bypassed_auth(self.take_bypassed_auth()));
         }
 
         let status = status_for_size(local_size, target.asset.size, control_unavailable);
-        Ok(CheckOutcome::new(status, target.version).with_bypassed_auth(bypassed_auth))
+        Ok(CheckOutcome::new(status, target.version).with_bypassed_auth(self.take_bypassed_auth()))
     }
 
     fn download(&self, context: &mut DownloadContext<'_>) -> Result<PathBuf> {
@@ -775,11 +774,7 @@ mod tests {
             );
             let body = "unauthorized";
             let response = format!(
-                "HTTP/1.1 401 Unauthorized
-content-length: {}
-connection: close
-
-{body}",
+                "HTTP/1.1 401 Unauthorized\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(response.as_bytes()).unwrap();
@@ -793,11 +788,7 @@ connection: close
             );
             let body = r#"{"tag_name":"v0.7.0","draft":false,"prerelease":false,"assets":[]}"#;
             let response = format!(
-                "HTTP/1.1 200 OK
-content-length: {}
-connection: close
-
-{body}",
+                "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(response.as_bytes()).unwrap();
@@ -834,11 +825,7 @@ connection: close
                 let _ = stream.read(&mut buffer).unwrap();
                 let body = "unauthorized";
                 let response = format!(
-                    "HTTP/1.1 401 Unauthorized
-content-length: {}
-connection: close
-
-{body}",
+                    "HTTP/1.1 401 Unauthorized\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );
                 stream.write_all(response.as_bytes()).unwrap();
@@ -928,6 +915,47 @@ connection: close
         assert_eq!(outcome.status, UpdateStatus::UpToDate);
         assert_eq!(outcome.version.as_deref(), Some("0.7.0"));
         assert_eq!(outcome.bypassed_auth, Some(BypassedAuth::RateLimit(info)));
+    }
+
+    #[test]
+    fn keeps_the_bypassed_auth_when_a_later_step_fails() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = directory.path().join("App.AppImage");
+        let manager = Github::new(
+            image.clone(),
+            BTreeMap::new(),
+            None,
+            HttpClient::new(),
+            Some("test-token"),
+        );
+        manager.cache.set(Target {
+            asset: asset("App.AppImage"),
+            version: Some("0.7.0".to_owned()),
+            zsync_url: None,
+            zsync_control: None,
+        });
+        *manager.bypassed_auth.lock().expect("authentication lock") =
+            Some(BypassedAuth::TokenInvalid);
+        let hashes = HashCache::new(directory.path().join("hashes"));
+
+        assert!(
+            manager.check(&hashes).is_err(),
+            "the check should fail before the image exists"
+        );
+        assert_eq!(
+            manager
+                .bypassed_auth
+                .lock()
+                .expect("authentication lock")
+                .as_ref(),
+            Some(&BypassedAuth::TokenInvalid),
+            "a later failure must not discard the authentication warning"
+        );
+
+        fs::write(&image, b"x").unwrap();
+        let outcome = manager.check(&hashes).unwrap();
+
+        assert_eq!(outcome.bypassed_auth, Some(BypassedAuth::TokenInvalid));
     }
 
     #[test]

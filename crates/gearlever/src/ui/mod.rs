@@ -326,7 +326,9 @@ enum Msg {
     UpdateCheckStarted(usize),
     UpdateChecked(PathBuf, Option<AvailableUpdate>),
     UpdateRetryStarted,
-    CheckDone,
+    CheckDone {
+        incomplete: bool,
+    },
     GithubTokenTested(TokenCheck),
     GithubTokenInvalid {
         bypassed: bool,
@@ -752,9 +754,10 @@ impl Component for AppModel {
                     .updates_button
                     .set_label(&t("Retrying failed checks..."));
             }
-            Msg::CheckDone => {
+            Msg::CheckDone { incomplete } => {
                 let global_check = self.check_target.is_none();
                 self.checking = false;
+                self.check_incomplete = incomplete;
                 self.check_target = None;
                 widgets.updates_button.set_sensitive(true);
 
@@ -806,9 +809,6 @@ impl Component for AppModel {
             }
             Msg::GithubTokenInvalid { bypassed } => {
                 let _ = TokenStore::new(self.settings.clone()).mark_invalid();
-                if !bypassed {
-                    self.check_incomplete = true;
-                }
                 let message = if bypassed {
                     t("GitHub token expired or invalid; checked without the token.")
                 } else {
@@ -824,9 +824,6 @@ impl Component for AppModel {
                 token_state,
                 bypassed,
             } => {
-                if !bypassed {
-                    self.check_incomplete = true;
-                }
                 let outcome = if bypassed {
                     rate_limit::RateLimitOutcome::Bypassed
                 } else {
@@ -2223,6 +2220,7 @@ impl AppModel {
 
             sender.input(Msg::UpdateCheckStarted(jobs.len()));
 
+            let mut incomplete = false;
             if !jobs.is_empty() {
                 let hashes = HashCache::new(hash_dir);
                 let jobs_ref = &jobs;
@@ -2248,6 +2246,8 @@ impl AppModel {
                     &mut on_event,
                 );
 
+                incomplete = report.incomplete;
+
                 if report.token_invalid {
                     sender.input(Msg::GithubTokenInvalid {
                         bypassed: report.token_invalid_bypassed,
@@ -2263,7 +2263,7 @@ impl AppModel {
                 }
             }
 
-            sender.input(Msg::CheckDone);
+            sender.input(Msg::CheckDone { incomplete });
         });
     }
 
