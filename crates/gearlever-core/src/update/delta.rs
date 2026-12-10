@@ -439,7 +439,7 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, Error::Http(_)), "unexpected error: {error}");
-        assert!(server.requests().is_empty());
+        assert_eq!(server.requests(), Vec::new());
         assert!(!has_zsync_temp(directory.path()));
     }
 
@@ -500,7 +500,7 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, Error::Http(_)), "unexpected error: {error}");
-        assert!(server.requests().is_empty());
+        assert_eq!(server.requests(), Vec::new());
     }
 
     #[test]
@@ -523,7 +523,7 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, Error::Http(_)), "unexpected error: {error}");
-        assert!(server.requests().is_empty());
+        assert_eq!(server.requests(), Vec::new());
     }
 
     #[test]
@@ -645,7 +645,7 @@ mod tests {
         );
 
         assert!(matches!(result, Err(Error::Cancelled)));
-        assert!(server.requests().is_empty());
+        assert_eq!(server.requests(), Vec::new());
     }
 
     #[test]

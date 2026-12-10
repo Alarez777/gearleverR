@@ -297,6 +297,6 @@ Exec=/opt/example --new-window
         file.remove_section("Desktop Action x");
 
         assert_eq!(file.value("Desktop Entry", "Name"), None);
-        assert!(file.action_sections().is_empty());
+        assert_eq!(file.action_sections(), Vec::<&str>::new());
     }
 }

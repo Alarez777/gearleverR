@@ -743,7 +743,7 @@ mod tests {
         let image = Path::new("/home/x/AppImages/example.appimage");
         let mut config = Config::default();
         config.set(&app_section(image), "name", "Example");
-        assert!(config.disabled_env(image).is_empty());
+        assert_eq!(config.disabled_env(image), Vec::<String>::new());
 
         let variables = vec!["FIRST=1".to_owned(), "SECOND=with spaces".to_owned()];
         config.set_disabled_env(image, &variables);
@@ -756,7 +756,7 @@ mod tests {
         assert_eq!(config.get(&app_section(image), "name"), Some("Example"));
 
         config.set_disabled_env(image, &[]);
-        assert!(config.disabled_env(image).is_empty());
+        assert_eq!(config.disabled_env(image), Vec::<String>::new());
         assert!(!config.app(image).contains_key("disabled_env_0"));
         assert_eq!(config.get(&app_section(image), "name"), Some("Example"));
     }
@@ -776,7 +776,7 @@ mod tests {
     #[test]
     fn remembers_environment_variables_in_recent_order() {
         let mut config = Config::default();
-        assert!(config.environment_history().is_empty());
+        assert_eq!(config.environment_history(), Vec::<String>::new());
 
         let first = vec!["A=1".to_owned(), "B=2".to_owned()];
         assert!(config.remember_environment(&first));
@@ -833,7 +833,7 @@ mod tests {
 
         assert!(!config.prune_environment_removed(&["A=1".to_owned()]));
         assert!(config.prune_environment_removed(&["B=2".to_owned()]));
-        assert!(config.environment_removed().is_empty());
+        assert_eq!(config.environment_removed(), Vec::<String>::new());
         assert!(config.remember_missing_environment(&["A=1".to_owned()]));
         assert_eq!(config.environment_history(), vec!["A=1"]);
     }
