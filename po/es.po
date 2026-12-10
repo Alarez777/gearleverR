@@ -428,6 +428,9 @@ msgid "GitHub token expired or invalid; checked without the token."
 msgstr ""
 "El token de GitHub ha caducado o no es válido; se comprobó sin el token."
 
+msgid "Update check incomplete"
+msgstr "La comprobación de actualizaciones está incompleta"
+
 msgid ""
 "Token configured, but the keyring is locked. Unlock it or enter a new token."
 msgstr ""
@@ -872,7 +875,7 @@ msgstr "Cancelar"
 msgid "Cancel update"
 msgstr "Cancelar actualización"
 
-#: crates/gearlever/src/ui/mod.rs:781 crates/gearlever/src/ui/mod.rs:2277
+#: crates/gearlever/src/ui/mod.rs:784 crates/gearlever/src/ui/mod.rs:2277
 #: crates/gearlever/src/ui/mod.rs:5388
 msgid "Check for updates"
 msgstr "Buscar actualizaciones"
@@ -881,7 +884,7 @@ msgstr "Buscar actualizaciones"
 msgid "Check updates on system startup"
 msgstr "Comprobar actualizaciones al iniciar el sistema"
 
-#: crates/gearlever/src/ui/mod.rs:2147
+#: crates/gearlever/src/ui/mod.rs:2144
 msgid "Checking updates..."
 msgstr "Comprobando actualizaciones..."
 
@@ -986,7 +989,7 @@ msgstr "Mueve las AppImages a la carpeta destinada"
 msgid "Naming conventions"
 msgstr "Convenciones de nomenclatura"
 
-#: crates/gearlever/src/ui/mod.rs:1294
+#: crates/gearlever/src/cli.rs:793 crates/gearlever/src/ui/mod.rs:1291
 msgid "No updates available"
 msgstr "No hay actualizaciones disponibles"
 

@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: gearlever-r 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/Alarez777/gearleverR/issues\n"
-"POT-Creation-Date: 2026-12-10 03:05+0000\n"
+"POT-Creation-Date: 2026-12-10 03:18+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -37,20 +37,20 @@ msgstr ""
 msgid "Already integrated"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:842
-#: crates/gearlever/src/ui/mod.rs:870
-#: crates/gearlever/src/ui/mod.rs:883
-#: crates/gearlever/src/ui/mod.rs:1195
-#: crates/gearlever/src/ui/mod.rs:1282
+#: crates/gearlever/src/ui/mod.rs:839
+#: crates/gearlever/src/ui/mod.rs:867
+#: crates/gearlever/src/ui/mod.rs:880
+#: crates/gearlever/src/ui/mod.rs:1192
+#: crates/gearlever/src/ui/mod.rs:1279
 #: crates/gearlever/src/ui/mod.rs:2347
 #: crates/gearlever/src/ui/mod.rs:2387
 msgid "An installation is already running"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:846
-#: crates/gearlever/src/ui/mod.rs:887
-#: crates/gearlever/src/ui/mod.rs:1191
-#: crates/gearlever/src/ui/mod.rs:1278
+#: crates/gearlever/src/ui/mod.rs:843
+#: crates/gearlever/src/ui/mod.rs:884
+#: crates/gearlever/src/ui/mod.rs:1188
+#: crates/gearlever/src/ui/mod.rs:1275
 #: crates/gearlever/src/ui/mod.rs:2351
 #: crates/gearlever/src/ui/mod.rs:2391
 msgid "An update is already running"
@@ -69,7 +69,7 @@ msgstr ""
 msgid "AppImage dependencies"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:997
+#: crates/gearlever/src/ui/mod.rs:994
 msgid "AppImage integrated"
 msgstr ""
 
@@ -85,11 +85,11 @@ msgstr ""
 msgid "AppImages built with the older runtime may not start. Gear LeverR itself uses FUSE 3 and does not need it."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1036
+#: crates/gearlever/src/ui/mod.rs:1033
 msgid "AppImages integrated"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1167
+#: crates/gearlever/src/ui/mod.rs:1164
 msgid "AppImages removed"
 msgstr ""
 
@@ -164,11 +164,11 @@ msgstr ""
 msgid "Cancelling..."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1889
+#: crates/gearlever/src/ui/mod.rs:1886
 msgid "Cannot determine the running AppImage"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:851
+#: crates/gearlever/src/ui/mod.rs:848
 #: crates/gearlever/src/ui/mod.rs:2356
 msgid "Cannot read the AppImage metadata"
 msgstr ""
@@ -182,11 +182,11 @@ msgstr ""
 msgid "Cannot restart Gear LeverR"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1845
+#: crates/gearlever/src/ui/mod.rs:1842
 msgid "Check FUSE"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:781
+#: crates/gearlever/src/ui/mod.rs:784
 #: crates/gearlever/src/ui/mod.rs:2277
 #: crates/gearlever/src/ui/mod.rs:5388
 msgid "Check for updates"
@@ -201,7 +201,7 @@ msgstr ""
 msgid "Check updates on system startup"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:2147
+#: crates/gearlever/src/ui/mod.rs:2144
 msgid "Checking updates..."
 msgstr ""
 
@@ -379,7 +379,7 @@ msgstr ""
 msgid "Gear LeverR extracted the AppImage to a temporary directory."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1926
+#: crates/gearlever/src/ui/mod.rs:1923
 msgid "Gear LeverR installed"
 msgstr ""
 
@@ -570,7 +570,7 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1797
+#: crates/gearlever/src/ui/mod.rs:1794
 msgid "Metadata reloaded"
 msgstr ""
 
@@ -608,7 +608,7 @@ msgstr ""
 msgid "Needed by AppImages built with the older runtime. Gear LeverR does not use it."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1053
+#: crates/gearlever/src/ui/mod.rs:1050
 msgid "No AppImage could be integrated"
 msgstr ""
 
@@ -620,20 +620,21 @@ msgstr ""
 msgid "No extractor is available to read this AppImage. Install dwarfsextract or 7-Zip."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1243
-#: crates/gearlever/src/ui/mod.rs:1347
+#: crates/gearlever/src/ui/mod.rs:1240
+#: crates/gearlever/src/ui/mod.rs:1344
 msgid "No update method was found for this AppImage"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1294
+#: crates/gearlever/src/cli.rs:793
+#: crates/gearlever/src/ui/mod.rs:1291
 msgid "No updates available"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:783
+#: crates/gearlever/src/ui/mod.rs:786
 msgid "No updates found"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:893
+#: crates/gearlever/src/ui/mod.rs:890
 #: crates/gearlever/src/ui/mod.rs:3686
 msgid "None of the selected AppImages can be integrated"
 msgstr ""
@@ -667,7 +668,7 @@ msgid "Open Folder"
 msgstr ""
 
 #: crates/gearlever/src/ui/mod.rs:818
-#: crates/gearlever/src/ui/mod.rs:836
+#: crates/gearlever/src/ui/mod.rs:833
 #: crates/gearlever/src/ui/mod.rs:5448
 msgid "Open Preferences"
 msgstr ""
@@ -801,7 +802,7 @@ msgstr ""
 msgid "Remove from history"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1126
+#: crates/gearlever/src/ui/mod.rs:1123
 msgid "Removed {path}"
 msgstr ""
 
@@ -829,7 +830,7 @@ msgstr ""
 msgid "Restart required"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:753
+#: crates/gearlever/src/ui/mod.rs:755
 msgid "Retrying failed checks..."
 msgstr ""
 
@@ -837,7 +838,7 @@ msgstr ""
 msgid "Running from"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1844
+#: crates/gearlever/src/ui/mod.rs:1841
 msgid "Running in extraction mode"
 msgstr ""
 
@@ -882,7 +883,7 @@ msgstr ""
 msgid "Some AppImages may not start until both FUSE versions are installed."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1055
+#: crates/gearlever/src/ui/mod.rs:1052
 #: crates/gearlever/src/ui/mod.rs:2405
 msgid "Some AppImages were skipped"
 msgstr ""
@@ -940,7 +941,7 @@ msgstr ""
 msgid "The FUSE device is not available"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1204
+#: crates/gearlever/src/ui/mod.rs:1201
 msgid "The application is running, close it first"
 msgstr ""
 
@@ -1071,10 +1072,14 @@ msgstr ""
 msgid "Update all"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1471
-#: crates/gearlever/src/ui/mod.rs:1575
+#: crates/gearlever/src/ui/mod.rs:1468
+#: crates/gearlever/src/ui/mod.rs:1572
 #: crates/gearlever/src/ui/mod.rs:3947
 msgid "Update cancelled"
+msgstr ""
+
+#: crates/gearlever/src/cli.rs:791
+msgid "Update check incomplete"
 msgstr ""
 
 #: crates/gearlever/src/ui/mod.rs:3227
@@ -1089,7 +1094,7 @@ msgstr ""
 msgid "Update results"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1766
+#: crates/gearlever/src/ui/mod.rs:1763
 msgid "Update source saved"
 msgstr ""
 
@@ -1102,7 +1107,7 @@ msgstr ""
 msgid "Updates"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1623
+#: crates/gearlever/src/ui/mod.rs:1620
 #: crates/gearlever/src/ui/mod.rs:3796
 msgid "Updates cancelled"
 msgstr ""
@@ -1111,7 +1116,7 @@ msgstr ""
 msgid "Updates downloaded at the same time. Set it to 1 on slow or metered connections; installing updates is always sequential."
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1612
+#: crates/gearlever/src/ui/mod.rs:1609
 msgid "Updates installed"
 msgstr ""
 
@@ -1134,7 +1139,7 @@ msgstr ""
 msgid "Updating applications"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1549
+#: crates/gearlever/src/ui/mod.rs:1546
 #: crates/gearlever/src/ui/mod.rs:3023
 #: crates/gearlever/src/ui/mod.rs:3952
 msgid "Updating {name}..."
@@ -1194,7 +1199,7 @@ msgstr ""
 msgid "{count} updates failed"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1044
+#: crates/gearlever/src/ui/mod.rs:1041
 msgid "{done} integrated; {remaining} pending"
 msgstr ""
 
@@ -1202,7 +1207,7 @@ msgstr ""
 msgid "{minutes} min"
 msgstr ""
 
-#: crates/gearlever/src/ui/mod.rs:1501
+#: crates/gearlever/src/ui/mod.rs:1498
 msgid "{name} updated"
 msgstr ""
 
