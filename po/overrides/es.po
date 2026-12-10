@@ -395,6 +395,12 @@ msgstr "Abrir Preferencias"
 msgid "GitHub token expired or invalid"
 msgstr "El token de GitHub ha caducado o no es válido"
 
+msgid "GitHub token expired or invalid; checked without the token."
+msgstr "El token de GitHub ha caducado o no es válido; se comprobó sin el token."
+
+msgid "Update check incomplete"
+msgstr "La comprobación de actualizaciones está incompleta"
+
 msgid "Token configured, but the keyring is locked. Unlock it or enter a new token."
 msgstr "El token está configurado, pero el llavero está bloqueado. Desbloquéalo o introduce un token nuevo."
 
@@ -415,6 +421,9 @@ msgstr "Límite: reintenta en {wait} o añade un token."
 
 msgid "Rate limit exhausted. Add a token in Preferences."
 msgstr "Límite agotado. Añade un token en Preferencias."
+
+msgid "GitHub token rate limit exhausted; checked without the token."
+msgstr "Se agotó el límite del token de GitHub; se comprobó sin el token."
 
 msgid "{minutes} min"
 msgstr "{minutes} min"

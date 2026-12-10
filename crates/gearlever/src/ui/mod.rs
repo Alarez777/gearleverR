@@ -326,12 +326,17 @@ enum Msg {
     UpdateCheckStarted(usize),
     UpdateChecked(PathBuf, Option<AvailableUpdate>),
     UpdateRetryStarted,
-    CheckDone,
+    CheckDone {
+        incomplete: bool,
+    },
     GithubTokenTested(TokenCheck),
-    GithubTokenInvalid,
+    GithubTokenInvalid {
+        bypassed: bool,
+    },
     GithubRateLimited {
         info: RateLimitInfo,
         token_state: TokenState,
+        bypassed: bool,
     },
     InstallCandidate(PathBuf),
     InstallWithConflict {
@@ -447,6 +452,7 @@ struct AppModel {
     search: String,
     updates: HashMap<PathBuf, AvailableUpdate>,
     checking: bool,
+    check_incomplete: bool,
     check_total: usize,
     check_done: usize,
     /// App checked by the running single-app check, or `None` for a global check.
@@ -748,9 +754,10 @@ impl Component for AppModel {
                     .updates_button
                     .set_label(&t("Retrying failed checks..."));
             }
-            Msg::CheckDone => {
+            Msg::CheckDone { incomplete } => {
                 let global_check = self.check_target.is_none();
                 self.checking = false;
+                self.check_incomplete = incomplete;
                 self.check_target = None;
                 widgets.updates_button.set_sensitive(true);
 
@@ -770,13 +777,14 @@ impl Component for AppModel {
                     widgets.updates_progress.set_visible(false);
                 }
 
-                widgets
-                    .updates_button
-                    .set_label(&if self.has_updates() || !global_check {
-                        t("Check for updates")
-                    } else {
-                        t("No updates found")
-                    });
+                widgets.updates_button.set_label(&if self.has_updates()
+                    || !global_check
+                    || self.check_incomplete
+                {
+                    t("Check for updates")
+                } else {
+                    t("No updates found")
+                });
                 Self::rebuild_list(self, widgets, &sender);
 
                 if let Some(path) = self.pending_app_checks.pop_front() {
@@ -799,15 +807,29 @@ impl Component for AppModel {
                     _ => {}
                 }
             }
-            Msg::GithubTokenInvalid => {
+            Msg::GithubTokenInvalid { bypassed } => {
                 let _ = TokenStore::new(self.settings.clone()).mark_invalid();
-                let toast = adw::Toast::new(&t("GitHub token expired or invalid"));
+                let message = if bypassed {
+                    t("GitHub token expired or invalid; checked without the token.")
+                } else {
+                    t("GitHub token expired or invalid")
+                };
+                let toast = adw::Toast::new(&message);
                 toast.set_button_label(Some(&t("Open Preferences")));
                 toast.set_action_name(Some("win.preferences"));
                 widgets.toast.add_toast(toast);
             }
-            Msg::GithubRateLimited { info, token_state } => {
-                let toast = adw::Toast::new(&rate_limit::message(&info, token_state));
+            Msg::GithubRateLimited {
+                info,
+                token_state,
+                bypassed,
+            } => {
+                let outcome = if bypassed {
+                    rate_limit::RateLimitOutcome::Bypassed
+                } else {
+                    rate_limit::RateLimitOutcome::Blocked
+                };
+                let toast = adw::Toast::new(&rate_limit::message(&info, token_state, outcome));
                 toast.set_button_label(Some(&t("Open Preferences")));
                 toast.set_action_name(Some("win.preferences"));
                 widgets.toast.add_toast(toast);
@@ -1947,6 +1969,7 @@ impl AppModel {
             search: String::new(),
             updates: HashMap::new(),
             checking: false,
+            check_incomplete: false,
             check_total: 0,
             check_done: 0,
             check_target: None,
@@ -2138,6 +2161,7 @@ impl AppModel {
         }
 
         self.checking = true;
+        self.check_incomplete = false;
         self.check_total = 0;
         self.check_done = 0;
         self.check_target = only.map(Path::to_path_buf);
@@ -2196,12 +2220,10 @@ impl AppModel {
 
             sender.input(Msg::UpdateCheckStarted(jobs.len()));
 
+            let mut incomplete = false;
             if !jobs.is_empty() {
                 let hashes = HashCache::new(hash_dir);
                 let jobs_ref = &jobs;
-                // One notice per check pass; the next user-initiated check
-                // resets it and shows the limit again.
-                let rate_limit_notified = Cell::new(false);
                 let mut on_event = |event| match event {
                     update::CheckEvent::Checked { index, outcome } => {
                         let job = &jobs_ref[index];
@@ -2213,11 +2235,6 @@ impl AppModel {
                         sender.input(Msg::UpdateChecked(job.app.image_path.clone(), update));
                     }
                     update::CheckEvent::Retrying => sender.input(Msg::UpdateRetryStarted),
-                    update::CheckEvent::TokenInvalid => sender.input(Msg::GithubTokenInvalid),
-                    update::CheckEvent::RateLimited(info) => {
-                        rate_limit_notified.set(true);
-                        sender.input(Msg::GithubRateLimited { info, token_state });
-                    }
                     _ => {}
                 };
 
@@ -2229,14 +2246,24 @@ impl AppModel {
                     &mut on_event,
                 );
 
-                if !rate_limit_notified.get()
-                    && let Some(info) = report.rate_limit
-                {
-                    sender.input(Msg::GithubRateLimited { info, token_state });
+                incomplete = report.incomplete;
+
+                if report.token_invalid {
+                    sender.input(Msg::GithubTokenInvalid {
+                        bypassed: report.token_invalid_bypassed,
+                    });
+                }
+
+                if let Some(info) = report.rate_limit {
+                    sender.input(Msg::GithubRateLimited {
+                        info,
+                        token_state,
+                        bypassed: report.rate_limit_bypassed,
+                    });
                 }
             }
 
-            sender.input(Msg::CheckDone);
+            sender.input(Msg::CheckDone { incomplete });
         });
     }
 
