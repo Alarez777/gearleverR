@@ -416,6 +416,9 @@ msgstr "Límite: reintenta en {wait} o añade un token."
 msgid "Rate limit exhausted. Add a token in Preferences."
 msgstr "Límite agotado. Añade un token en Preferencias."
 
+msgid "GitHub token rate limit exhausted; checked without the token."
+msgstr "Se agotó el límite del token de GitHub; se comprobó sin el token."
+
 msgid "{minutes} min"
 msgstr "{minutes} min"
 
