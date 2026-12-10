@@ -766,9 +766,12 @@ impl Cli {
         let collected = context.collect_updates()?;
 
         if collected.token_invalid {
-            Self::notify(&t(
-                "GitHub authentication failed (401). Check your token in Preferences → GitHub.",
-            ))?;
+            let message = if collected.token_invalid_bypassed {
+                t("GitHub token expired or invalid; checked without the token.")
+            } else {
+                t("GitHub authentication failed (401). Check your token in Preferences → GitHub.")
+            };
+            Self::notify(&message)?;
         }
 
         if let Some(info) = &collected.rate_limit {
@@ -856,6 +859,7 @@ impl Cli {
 struct CollectedUpdates {
     updates: Vec<update::UpdateJob>,
     token_invalid: bool,
+    token_invalid_bypassed: bool,
     rate_limit: Option<RateLimitInfo>,
     rate_limit_bypassed: bool,
     token_state: TokenState,
@@ -976,6 +980,7 @@ impl CommandContext {
         Ok(CollectedUpdates {
             updates,
             token_invalid: notify_token_invalid,
+            token_invalid_bypassed: report.token_invalid_bypassed,
             rate_limit: report.rate_limit,
             rate_limit_bypassed: report.rate_limit_bypassed,
             token_state,

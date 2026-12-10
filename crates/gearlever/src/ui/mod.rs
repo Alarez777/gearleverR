@@ -328,7 +328,9 @@ enum Msg {
     UpdateRetryStarted,
     CheckDone,
     GithubTokenTested(TokenCheck),
-    GithubTokenInvalid,
+    GithubTokenInvalid {
+        bypassed: bool,
+    },
     GithubRateLimited {
         info: RateLimitInfo,
         token_state: TokenState,
@@ -448,7 +450,7 @@ struct AppModel {
     search: String,
     updates: HashMap<PathBuf, AvailableUpdate>,
     checking: bool,
-    rate_limit_blocked: bool,
+    check_incomplete: bool,
     check_total: usize,
     check_done: usize,
     /// App checked by the running single-app check, or `None` for a global check.
@@ -774,7 +776,7 @@ impl Component for AppModel {
 
                 widgets.updates_button.set_label(&if self.has_updates()
                     || !global_check
-                    || self.rate_limit_blocked
+                    || self.check_incomplete
                 {
                     t("Check for updates")
                 } else {
@@ -802,9 +804,17 @@ impl Component for AppModel {
                     _ => {}
                 }
             }
-            Msg::GithubTokenInvalid => {
+            Msg::GithubTokenInvalid { bypassed } => {
                 let _ = TokenStore::new(self.settings.clone()).mark_invalid();
-                let toast = adw::Toast::new(&t("GitHub token expired or invalid"));
+                if !bypassed {
+                    self.check_incomplete = true;
+                }
+                let message = if bypassed {
+                    t("GitHub token expired or invalid; checked without the token.")
+                } else {
+                    t("GitHub token expired or invalid")
+                };
+                let toast = adw::Toast::new(&message);
                 toast.set_button_label(Some(&t("Open Preferences")));
                 toast.set_action_name(Some("win.preferences"));
                 widgets.toast.add_toast(toast);
@@ -815,7 +825,7 @@ impl Component for AppModel {
                 bypassed,
             } => {
                 if !bypassed {
-                    self.rate_limit_blocked = true;
+                    self.check_incomplete = true;
                 }
                 let outcome = if bypassed {
                     rate_limit::RateLimitOutcome::Bypassed
@@ -1962,7 +1972,7 @@ impl AppModel {
             search: String::new(),
             updates: HashMap::new(),
             checking: false,
-            rate_limit_blocked: false,
+            check_incomplete: false,
             check_total: 0,
             check_done: 0,
             check_target: None,
@@ -2154,7 +2164,7 @@ impl AppModel {
         }
 
         self.checking = true;
-        self.rate_limit_blocked = false;
+        self.check_incomplete = false;
         self.check_total = 0;
         self.check_done = 0;
         self.check_target = only.map(Path::to_path_buf);
@@ -2227,7 +2237,6 @@ impl AppModel {
                         sender.input(Msg::UpdateChecked(job.app.image_path.clone(), update));
                     }
                     update::CheckEvent::Retrying => sender.input(Msg::UpdateRetryStarted),
-                    update::CheckEvent::TokenInvalid => sender.input(Msg::GithubTokenInvalid),
                     _ => {}
                 };
 
@@ -2238,6 +2247,12 @@ impl AppModel {
                     RETRY_BUDGET,
                     &mut on_event,
                 );
+
+                if report.token_invalid {
+                    sender.input(Msg::GithubTokenInvalid {
+                        bypassed: report.token_invalid_bypassed,
+                    });
+                }
 
                 if let Some(info) = report.rate_limit {
                     sender.input(Msg::GithubRateLimited {

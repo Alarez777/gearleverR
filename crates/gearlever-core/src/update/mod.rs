@@ -103,6 +103,16 @@ impl UpdateStatus {
     }
 }
 
+/// GitHub authentication problem that was bypassed by an anonymous request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BypassedAuth {
+    /// The token was rejected with 401, for example because it expired.
+    TokenInvalid,
+    /// The token exhausted its request limit.
+    RateLimit(RateLimitInfo),
+}
+
 /// Result of checking one update source.
 ///
 /// The version is `None` when the source does not publish release metadata,
@@ -114,11 +124,11 @@ pub struct CheckOutcome {
     pub status: UpdateStatus,
     /// Version of the newest release, when the source names one.
     pub version: Option<String>,
-    /// GitHub token rate limit that was bypassed by an anonymous request.
+    /// GitHub authentication problem that was bypassed anonymously.
     ///
     /// This is set only when a check succeeded after retrying without the
     /// configured token.
-    pub bypassed_rate_limit: Option<RateLimitInfo>,
+    pub bypassed_auth: Option<BypassedAuth>,
 }
 
 impl CheckOutcome {
@@ -128,7 +138,7 @@ impl CheckOutcome {
         Self {
             status,
             version,
-            bypassed_rate_limit: None,
+            bypassed_auth: None,
         }
     }
 
@@ -138,11 +148,11 @@ impl CheckOutcome {
         Self::new(status, None)
     }
 
-    /// Records a GitHub token rate limit that was bypassed by an anonymous
+    /// Records GitHub authentication that was bypassed by an anonymous
     /// request.
     #[must_use]
-    pub fn with_bypassed_rate_limit(mut self, rate_limit: Option<RateLimitInfo>) -> Self {
-        self.bypassed_rate_limit = rate_limit;
+    pub fn with_bypassed_auth(mut self, bypassed: Option<BypassedAuth>) -> Self {
+        self.bypassed_auth = bypassed;
         self
     }
 }
@@ -650,8 +660,6 @@ pub enum CheckEvent {
     },
     /// The first pass finished with transient failures and retries are starting.
     Retrying,
-    /// The configured GitHub token was rejected.
-    TokenInvalid,
 }
 
 /// Result of checking a batch of update sources.
@@ -661,6 +669,8 @@ pub struct CheckReport {
     pub outcomes: Vec<CheckOutcome>,
     /// Whether GitHub rejected the configured token.
     pub token_invalid: bool,
+    /// Whether a rejected token was bypassed by an anonymous check.
+    pub token_invalid_bypassed: bool,
     /// Rate-limit details when GitHub exhausted the API limit.
     pub rate_limit: Option<RateLimitInfo>,
     /// Whether the token rate limit was bypassed by an anonymous check.
@@ -883,6 +893,7 @@ pub fn check_batch(
     let total = jobs.len();
     let mut outcomes: Vec<Option<CheckOutcome>> = vec![None; total];
     let token_invalid = AtomicBool::new(false);
+    let token_invalid_bypassed = AtomicBool::new(false);
     let rate_limit = Mutex::new(None);
     let rate_limit_bypassed = AtomicBool::new(false);
     let failures = Mutex::new(Vec::<(usize, Duration)>::new());
@@ -898,6 +909,7 @@ pub fn check_batch(
                 let sender = sender.clone();
                 let next = &next;
                 let token_invalid = &token_invalid;
+                let token_invalid_bypassed = &token_invalid_bypassed;
                 let rate_limit = &rate_limit;
                 let rate_limit_bypassed = &rate_limit_bypassed;
                 let failures = &failures;
@@ -911,17 +923,17 @@ pub fn check_batch(
 
                         match job.manager.check(hashes) {
                             Ok(outcome) => {
-                                record_bypassed_rate_limit(
+                                record_bypassed_auth(
                                     &outcome,
                                     rate_limit,
                                     rate_limit_bypassed,
+                                    token_invalid,
+                                    token_invalid_bypassed,
                                 );
                                 let _ = sender.send(CheckWorker::Checked { index, outcome });
                             }
                             Err(error @ Error::GithubTokenInvalid) => {
-                                if !token_invalid.swap(true, Ordering::Relaxed) {
-                                    let _ = sender.send(CheckWorker::TokenInvalid);
-                                }
+                                token_invalid.store(true, Ordering::Relaxed);
                                 tracing::warn!(
                                     app = %job.app.name,
                                     %error,
@@ -986,7 +998,6 @@ pub fn check_batch(
                         outcomes[index] = Some(outcome.clone());
                         on_event(CheckEvent::Checked { index, outcome });
                     }
-                    CheckWorker::TokenInvalid => on_event(CheckEvent::TokenInvalid),
                 }
             }
         });
@@ -1025,14 +1036,18 @@ pub fn check_batch(
                         app = %job.app.name,
                         "update check succeeded after retry"
                     );
-                    record_bypassed_rate_limit(&outcome, &rate_limit, &rate_limit_bypassed);
+                    record_bypassed_auth(
+                        &outcome,
+                        &rate_limit,
+                        &rate_limit_bypassed,
+                        &token_invalid,
+                        &token_invalid_bypassed,
+                    );
                     outcomes[index] = Some(outcome.clone());
                     on_event(CheckEvent::Checked { index, outcome });
                 }
                 Err(error @ Error::GithubTokenInvalid) => {
-                    if !token_invalid.swap(true, Ordering::Relaxed) {
-                        on_event(CheckEvent::TokenInvalid);
-                    }
+                    token_invalid.store(true, Ordering::Relaxed);
                     tracing::warn!(
                         app = %job.app.name,
                         %error,
@@ -1080,6 +1095,7 @@ pub fn check_batch(
             })
             .collect(),
         token_invalid: token_invalid.load(Ordering::Relaxed),
+        token_invalid_bypassed: token_invalid_bypassed.load(Ordering::Relaxed),
         rate_limit: rate_limit
             .into_inner()
             .expect("update-check rate limit lock poisoned"),
@@ -1087,30 +1103,36 @@ pub fn check_batch(
     }
 }
 
-/// Records a token rate limit that was bypassed by an anonymous check.
-fn record_bypassed_rate_limit(
+/// Records GitHub authentication that was bypassed by an anonymous check.
+fn record_bypassed_auth(
     outcome: &CheckOutcome,
     rate_limit: &Mutex<Option<RateLimitInfo>>,
-    bypassed: &AtomicBool,
+    rate_limit_bypassed: &AtomicBool,
+    token_invalid: &AtomicBool,
+    token_invalid_bypassed: &AtomicBool,
 ) {
-    let Some(info) = outcome.bypassed_rate_limit else {
-        return;
-    };
-
-    let mut slot = rate_limit
-        .lock()
-        .expect("update-check rate limit lock poisoned");
-    if slot.is_none() {
-        *slot = Some(info);
+    match outcome.bypassed_auth {
+        Some(BypassedAuth::TokenInvalid) => {
+            token_invalid.store(true, Ordering::Relaxed);
+            token_invalid_bypassed.store(true, Ordering::Relaxed);
+        }
+        Some(BypassedAuth::RateLimit(info)) => {
+            let mut slot = rate_limit
+                .lock()
+                .expect("update-check rate limit lock poisoned");
+            if slot.is_none() {
+                *slot = Some(info);
+            }
+            drop(slot);
+            rate_limit_bypassed.store(true, Ordering::Relaxed);
+        }
+        None => {}
     }
-    drop(slot);
-    bypassed.store(true, Ordering::Relaxed);
 }
 
 /// Message sent by a check worker to the coordinator.
 enum CheckWorker {
     Checked { index: usize, outcome: CheckOutcome },
-    TokenInvalid,
 }
 
 /// Message sent by a download worker to the coordinator.
@@ -1811,7 +1833,7 @@ mod tests {
     }
 
     #[test]
-    fn check_batch_reports_an_invalid_token_once() {
+    fn check_batch_reports_an_invalid_token() {
         let directory = tempfile::tempdir().unwrap();
         let jobs: Vec<UpdateJob> = (0..2)
             .map(|index| {
@@ -1821,23 +1843,18 @@ mod tests {
                 )
             })
             .collect();
-        let mut invalid_events = 0;
 
         let report = check_batch(
             &jobs,
             &HashCache::new(directory.path().join("hashes")),
             2,
             Duration::ZERO,
-            &mut |event| {
-                if event == CheckEvent::TokenInvalid {
-                    invalid_events += 1;
-                }
-            },
+            &mut |_| {},
         );
 
         assert!(report.token_invalid);
+        assert!(!report.token_invalid_bypassed);
         assert_eq!(report.outcomes, vec![outcome(UpdateStatus::Unknown); 2]);
-        assert_eq!(invalid_events, 1);
     }
 
     #[test]
@@ -1879,7 +1896,7 @@ mod tests {
             retry_after: None,
         };
         let outcome = CheckOutcome::new(UpdateStatus::Available, Some("0.7.0".to_owned()))
-            .with_bypassed_rate_limit(Some(info));
+            .with_bypassed_auth(Some(BypassedAuth::RateLimit(info)));
         let jobs = vec![UpdateJob::new(
             app("bypassed", directory.path()),
             Arc::new(FakeManager::new([Ok(outcome)])),
@@ -1896,7 +1913,37 @@ mod tests {
         assert_eq!(report.rate_limit, Some(info));
         assert!(report.rate_limit_bypassed);
         assert_eq!(report.outcomes[0].status, UpdateStatus::Available);
-        assert_eq!(report.outcomes[0].bypassed_rate_limit, Some(info));
+        assert_eq!(
+            report.outcomes[0].bypassed_auth,
+            Some(BypassedAuth::RateLimit(info))
+        );
+    }
+
+    #[test]
+    fn check_batch_reports_a_bypassed_invalid_token() {
+        let directory = tempfile::tempdir().unwrap();
+        let outcome = CheckOutcome::new(UpdateStatus::Available, Some("0.7.0".to_owned()))
+            .with_bypassed_auth(Some(BypassedAuth::TokenInvalid));
+        let jobs = vec![UpdateJob::new(
+            app("bypassed-token", directory.path()),
+            Arc::new(FakeManager::new([Ok(outcome)])),
+        )];
+
+        let report = check_batch(
+            &jobs,
+            &HashCache::new(directory.path().join("hashes")),
+            1,
+            Duration::ZERO,
+            &mut |_| {},
+        );
+
+        assert!(report.token_invalid);
+        assert!(report.token_invalid_bypassed);
+        assert_eq!(report.outcomes[0].status, UpdateStatus::Available);
+        assert_eq!(
+            report.outcomes[0].bypassed_auth,
+            Some(BypassedAuth::TokenInvalid)
+        );
     }
 
     #[test]
