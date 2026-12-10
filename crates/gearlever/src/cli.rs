@@ -27,7 +27,6 @@ use serde::Serialize;
 
 use gearlever_core::appimage::{AppImage, MetadataOptions, is_running};
 use gearlever_core::config::Config;
-use gearlever_core::error::RateLimitInfo;
 use gearlever_core::hash::HashCache;
 use gearlever_core::install::{
     Conflict, IntegrateOptions, PreviousInstall, integrate, is_installed_copy,
@@ -765,19 +764,33 @@ impl Cli {
     fn fetch_updates_command(context: &CommandContext) -> Result<()> {
         let collected = context.collect_updates()?;
 
-        if collected.token_invalid {
-            Self::notify(&t(
-                "GitHub authentication failed (401). Check your token in Preferences → GitHub.",
-            ))?;
+        if collected.report.token_invalid {
+            let message = if collected.report.token_invalid_bypassed {
+                t("GitHub token expired or invalid; checked without the token.")
+            } else {
+                t("GitHub authentication failed (401). Check your token in Preferences → GitHub.")
+            };
+            if collected.token_invalid_notified {
+                Self::notify(&message)?;
+            }
         }
 
-        if let Some(info) = &collected.rate_limit {
-            let message = rate_limit::message(info, collected.token_state);
+        if let Some(info) = &collected.report.rate_limit {
+            let outcome = if collected.report.rate_limit_bypassed {
+                rate_limit::RateLimitOutcome::Bypassed
+            } else {
+                rate_limit::RateLimitOutcome::Blocked
+            };
+            let message = rate_limit::message(info, collected.token_state, outcome);
             Self::notify(&message)?;
         }
 
         if collected.updates.is_empty() {
-            println!("No updates available");
+            if collected.report.incomplete {
+                println!("{}", t("Update check incomplete"));
+            } else {
+                println!("{}", t("No updates available"));
+            }
             return Ok(());
         }
 
@@ -846,8 +859,9 @@ impl Cli {
 /// Updates found by a CLI check and the account/token conditions encountered.
 struct CollectedUpdates {
     updates: Vec<update::UpdateJob>,
-    token_invalid: bool,
-    rate_limit: Option<RateLimitInfo>,
+    report: update::CheckReport,
+    /// Whether this check moved the stored token to the invalid status.
+    token_invalid_notified: bool,
     token_state: TokenState,
 }
 
@@ -956,17 +970,18 @@ impl CommandContext {
             &mut |_| {},
         );
 
-        let notify_token_invalid = report.token_invalid && token_store.mark_invalid();
+        let token_invalid = report.token_invalid;
+        let token_invalid_notified = token_invalid && token_store.mark_invalid();
         let updates = jobs
             .into_iter()
-            .zip(report.outcomes)
+            .zip(&report.outcomes)
             .filter_map(|(job, outcome)| outcome.status.is_available().then_some(job))
             .collect();
 
         Ok(CollectedUpdates {
             updates,
-            token_invalid: notify_token_invalid,
-            rate_limit: report.rate_limit,
+            report,
+            token_invalid_notified,
             token_state,
         })
     }
