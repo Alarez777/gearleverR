@@ -395,6 +395,9 @@ msgstr "Abrir Preferencias"
 msgid "GitHub token expired or invalid"
 msgstr "El token de GitHub ha caducado o no es válido"
 
+msgid "GitHub token expired or invalid; checked without the token."
+msgstr "El token de GitHub ha caducado o no es válido; se comprobó sin el token."
+
 msgid "Token configured, but the keyring is locked. Unlock it or enter a new token."
 msgstr "El token está configurado, pero el llavero está bloqueado. Desbloquéalo o introduce un token nuevo."
 
