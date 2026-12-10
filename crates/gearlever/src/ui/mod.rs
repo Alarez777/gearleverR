@@ -6885,7 +6885,7 @@ mod tests {
 
     #[test]
     fn hides_the_update_pill_without_a_source() {
-        assert!(update_source_pills(&Ok(None)).is_empty());
+        assert_eq!(update_source_pills(&Ok(None)), Vec::<String>::new());
     }
 
     #[test]

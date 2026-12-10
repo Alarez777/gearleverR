@@ -309,7 +309,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(hidden.is_empty());
+        assert_eq!(hidden, Vec::new());
 
         let shown = scan(
             &paths,
@@ -381,6 +381,6 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(apps.is_empty());
+        assert_eq!(apps, Vec::new());
     }
 }
